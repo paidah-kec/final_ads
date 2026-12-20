@@ -16,8 +16,6 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
-    "@next/swc-wasm-nodejs": "^15.1.6",
-    "@next/swc-win32-x64-msvc": "^15.1.6",
     "@types/bcryptjs": "^2.4.6",
     "@types/node": "^20.17.10",
     "@types/react": "^19.0.1",
