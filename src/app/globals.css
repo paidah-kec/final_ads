@@ -1,0 +1,50 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --forest: #163D35;
+  --jade: #347A65;
+  --sage: #B9D6C5;
+  --ivory: #F5F3ED;
+  --gold: #D4B483;
+  --ink: #172B26;
+}
+body { color: var(--ink); background: var(--ivory); font-family: "DM Sans", "Segoe UI", Arial, sans-serif; }
+button, a, input, select, textarea { transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease, color .18s ease, transform .18s ease; }
+button:not(:disabled):active { transform: translateY(1px); }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--jade); outline-offset: 3px; }
+input[type=checkbox], input[type=radio] { accent-color: var(--jade); }
+input:not([type=checkbox]):not([type=radio]), select, textarea { background-color: #fff; min-height: 40px; font-size: 14px; color: var(--ink); }
+input:focus, select:focus, textarea:focus { border-color: var(--jade); outline-color: var(--jade); }
+input::placeholder, textarea::placeholder { color: #748078; }
+.app-content .bg-white.border { box-shadow: 0 2px 6px rgba(22,61,53,.035); }
+.app-content table { font-size: 13px; line-height: 1.5; }
+.app-content th { color: #4b6055; font-weight: 600; white-space: nowrap; }
+.app-content tbody tr { transition: background-color .18s ease; }
+.app-content tbody tr:hover { background-color: #f4f7f2; }
+.app-content label { font-size: 13px; }
+.app-content button { min-height: 34px; }
+.app-content h2 { letter-spacing: -.015em; }
+.page-enter { animation: enter .24s ease both; }
+.drawer-enter { animation: drawer .23s ease both; }
+@keyframes enter { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes drawer { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.bar-grow { transform-origin: left; animation: grow .6s cubic-bezier(.2,.8,.2,1) both; }
+.room-card { transition: border-color .2s, box-shadow .2s, transform .2s; }
+.room-card:hover { border-color: var(--jade); transform: translateY(-2px); box-shadow: 0 6px 18px rgba(22,61,53,.08); }
+@media (max-width: 767px) {
+  .app-content input:not([type=checkbox]):not([type=radio]), .app-content select, .app-content textarea { font-size: 16px; }
+  .app-content button { min-height: 40px; }
+  .app-content table { min-width: 590px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+@font-face { font-family: "DM Sans"; src: url("/fonts/DMSans_400Regular.ttf") format("truetype"); font-weight: 400 600; font-display: swap; }
+@font-face { font-family: "DM Sans"; src: url("/fonts/DMSans_700Bold.ttf") format("truetype"); font-weight: 700 900; font-display: swap; }
+dialog.nabila-dialog { width: min(740px, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); border: 1px solid #dee5dd; border-radius: 14px; padding: 24px; margin: auto; overflow: auto; background: white; box-shadow: 0 24px 80px #163d3530; }
+dialog.nabila-dialog[open] { animation: enter .23s ease both; }
+dialog.nabila-dialog::backdrop { background: #163d3566; }
