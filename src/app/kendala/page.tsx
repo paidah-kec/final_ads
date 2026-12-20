@@ -28,15 +28,21 @@ export default function KendalaPage() {
   const [err, setErr] = useState('');
 
   const load = async () => {
-    const meRes = await fetch('/api/auth/me');
-    if (meRes.ok) {
-      const me = await meRes.json();
-      setPeran(me.user.peran);
-    }
-    const res = await fetch('/api/kendala');
-    if (res.ok) {
-      const json = await res.json();
-      setList(json.kendala);
+    try {
+      const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (meRes.ok) {
+        const me = await meRes.json();
+        setPeran(me.user.peran);
+      }
+      const res = await fetch('/api/kendala', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat laporan kendala (HTTP ${res.status}).`);
+        return;
+      }
+      setList(json?.kendala || []);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat laporan kendala.');
     }
   };
 
@@ -48,30 +54,47 @@ export default function KendalaPage() {
     e.preventDefault();
     setMsg('');
     setErr('');
-    const res = await fetch('/api/kendala', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ judul, kategori_fasilitas: kategori, deskripsi }),
-    });
-    const json = await res.json();
-    if (!res.ok) return setErr(json.error);
-    setMsg('Laporan kendala fasilitas berhasil dikirim dengan status Baru.');
-    setJudul('');
-    setDeskripsi('');
-    load();
+    try {
+      const res = await fetch('/api/kendala', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ judul, kategori_fasilitas: kategori, deskripsi }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal mengirim laporan kendala (HTTP ${res.status}).`);
+        return;
+      }
+      setMsg('Laporan kendala fasilitas berhasil dikirim dengan status Baru.');
+      setJudul('');
+      setDeskripsi('');
+      await load();
+    } catch {
+      setErr('Gagal terhubung ke server saat mengirim laporan kendala.');
+    }
   };
 
   const handleUpdateStatus = async (id_kendala: number, status_penanganan: string) => {
     setMsg('');
     setErr('');
-    const res = await fetch('/api/kendala', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id_kendala, status_penanganan }),
-    });
-    if (res.ok) {
+    try {
+      const res = await fetch('/api/kendala', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ id_kendala, status_penanganan }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memperbarui status kendala (HTTP ${res.status}).`);
+        await load();
+        return;
+      }
       setMsg('Status penanganan kendala diperbarui.');
-      load();
+      await load();
+    } catch {
+      setErr('Gagal terhubung ke server saat memperbarui status kendala.');
     }
   };
 

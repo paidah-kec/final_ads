@@ -1,19 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readDb, writeDb, nextId } from '@/lib/db';
-import { requireRole } from '@/lib/auth';
+import { getAdminDb } from '@/lib/firebaseAdmin';
+import {
+  COLLECTIONS,
+  computeNextIdInTx,
+  getCollectionDocs,
+  readCountersInTx,
+  setCounterInTx,
+} from '@/lib/db';
+import { ApiError, handleRouteError, requireRole } from '@/lib/auth';
+import type { Kamar, Tarif } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     await requireRole(['Pemilik', 'Pengelola']);
-    const db = readDb();
-    return NextResponse.json({
-      kamar: db.kamar,
-      tarif: db.tarif,
-    });
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '';
-    if (msg === 'UNAUTHORIZED') return NextResponse.json({ error: 'Silakan login terlebih dahulu.' }, { status: 401 });
-    return NextResponse.json({ error: 'Akses ditolak.' }, { status: 403 });
+    const [kamar, tarif] = await Promise.all([
+      getCollectionDocs<Kamar>(COLLECTIONS.kamar, 'id_kamar'),
+      getCollectionDocs<Tarif>(COLLECTIONS.tarif, 'id_tarif'),
+    ]);
+    return NextResponse.json({ kamar, tarif });
+  } catch (error) {
+    return handleRouteError(error, 'Gagal memuat data kamar.');
   }
 }
 
@@ -24,29 +32,55 @@ export async function POST(req: NextRequest) {
     const { no_kamar, ukuran, fasilitas, status_kamar } = body;
 
     if (!no_kamar || !ukuran || !fasilitas) {
-      return NextResponse.json({ error: 'Nomor kamar, ukuran, dan fasilitas wajib diisi.' }, { status: 400 });
+      return NextResponse.json(
+        { error: 'Nomor kamar, ukuran, dan fasilitas wajib diisi.' },
+        { status: 400 }
+      );
     }
 
-    const db = readDb();
-    if (db.kamar.some((k) => k.no_kamar.toLowerCase() === String(no_kamar).trim().toLowerCase())) {
-      return NextResponse.json({ error: 'Nomor kamar sudah terdaftar.' }, { status: 400 });
-    }
+    const noKamarTrimmed = String(no_kamar).trim();
+    const db = getAdminDb();
 
-    const newKamar = {
-      id_kamar: nextId(db.kamar, 'id_kamar'),
-      no_kamar: String(no_kamar).trim(),
-      ukuran: String(ukuran).trim(),
-      fasilitas: String(fasilitas).trim(),
-      status_kamar: status_kamar === 'Terisi' ? ('Terisi' as const) : ('Kosong' as const),
-    };
+    const newKamar = await db.runTransaction(async (tx) => {
+      const [allKamarSnap, counters] = await Promise.all([
+        tx.get(db.collection(COLLECTIONS.kamar)),
+        readCountersInTx(tx),
+      ]);
 
-    db.kamar.push(newKamar);
-    writeDb(db);
+      const duplicate = allKamarSnap.docs.some((doc) => {
+        const data = doc.data() as Kamar;
+        return data.no_kamar?.toLowerCase() === noKamarTrimmed.toLowerCase();
+      });
+
+      if (duplicate) {
+        throw new ApiError(400, 'Nomor kamar sudah terdaftar.');
+      }
+
+      const id = await computeNextIdInTx(
+        tx,
+        counters.data,
+        'kamar',
+        COLLECTIONS.kamar,
+        'id_kamar'
+      );
+
+      const kamarBaru: Kamar = {
+        id_kamar: id,
+        no_kamar: noKamarTrimmed,
+        ukuran: String(ukuran).trim(),
+        fasilitas: String(fasilitas).trim(),
+        status_kamar: status_kamar === 'Terisi' ? 'Terisi' : 'Kosong',
+      };
+
+      tx.set(db.collection(COLLECTIONS.kamar).doc(String(id)), kamarBaru);
+      setCounterInTx(tx, counters.ref, { kamar: id });
+
+      return kamarBaru;
+    });
+
     return NextResponse.json({ kamar: newKamar }, { status: 201 });
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '';
-    if (msg === 'UNAUTHORIZED') return NextResponse.json({ error: 'Silakan login terlebih dahulu.' }, { status: 401 });
-    return NextResponse.json({ error: 'Gagal menambah kamar.' }, { status: 500 });
+  } catch (error) {
+    return handleRouteError(error, 'Gagal menambah kamar.');
   }
 }
 
@@ -56,24 +90,39 @@ export async function PUT(req: NextRequest) {
     const body = await req.json();
     const { id_kamar, no_kamar, ukuran, fasilitas, status_kamar } = body;
 
-    const db = readDb();
-    const kamar = db.kamar.find((k) => k.id_kamar === Number(id_kamar));
-    if (!kamar) {
-      return NextResponse.json({ error: 'Kamar tidak ditemukan.' }, { status: 404 });
+    const idNum = Number(id_kamar);
+    if (!Number.isFinite(idNum) || idNum <= 0) {
+      return NextResponse.json({ error: 'ID kamar tidak valid.' }, { status: 400 });
     }
 
-    if (no_kamar) kamar.no_kamar = String(no_kamar).trim();
-    if (ukuran) kamar.ukuran = String(ukuran).trim();
-    if (fasilitas) kamar.fasilitas = String(fasilitas).trim();
-    if (status_kamar === 'Kosong' || status_kamar === 'Terisi') {
-      kamar.status_kamar = status_kamar;
-    }
+    const db = getAdminDb();
+    const updatedKamar = await db.runTransaction(async (tx) => {
+      const kamarRef = db.collection(COLLECTIONS.kamar).doc(String(idNum));
+      const snap = await tx.get(kamarRef);
 
-    writeDb(db);
-    return NextResponse.json({ kamar });
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : '';
-    if (msg === 'UNAUTHORIZED') return NextResponse.json({ error: 'Silakan login terlebih dahulu.' }, { status: 401 });
-    return NextResponse.json({ error: 'Gagal memperbarui kamar.' }, { status: 500 });
+      if (!snap.exists) {
+        throw new ApiError(404, 'Kamar tidak ditemukan.');
+      }
+
+      const current = snap.data() as Kamar;
+      const updates: Partial<Kamar> = {};
+
+      if (no_kamar) updates.no_kamar = String(no_kamar).trim();
+      if (ukuran) updates.ukuran = String(ukuran).trim();
+      if (fasilitas) updates.fasilitas = String(fasilitas).trim();
+      if (status_kamar === 'Kosong' || status_kamar === 'Terisi') {
+        updates.status_kamar = status_kamar;
+      }
+
+      if (Object.keys(updates).length > 0) {
+        tx.update(kamarRef, updates);
+      }
+
+      return { ...current, ...updates };
+    });
+
+    return NextResponse.json({ kamar: updatedKamar });
+  } catch (error) {
+    return handleRouteError(error, 'Gagal memperbarui kamar.');
   }
 }

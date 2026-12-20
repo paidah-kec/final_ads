@@ -40,13 +40,17 @@ export default function LaporanPage() {
 
   const load = async () => {
     setErr('');
-    const res = await fetch(`/api/laporan?bulan=${bulan}&tahun=${tahun}`);
-    const json = await res.json();
-    if (!res.ok) {
-      setErr(json.error || 'Gagal memuat laporan.');
-      return;
+    try {
+      const res = await fetch(`/api/laporan?bulan=${bulan}&tahun=${tahun}`, { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat laporan (HTTP ${res.status}).`);
+        return;
+      }
+      setData(json);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat laporan.');
     }
-    setData(json);
   };
 
   useEffect(() => {

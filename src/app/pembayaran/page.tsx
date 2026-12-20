@@ -40,11 +40,17 @@ export default function PembayaranPage() {
   const [err, setErr] = useState('');
 
   const load = async () => {
-    const res = await fetch('/api/pembayaran');
-    if (res.ok) {
-      const json = await res.json();
-      setTagihanList(json.tagihan);
-      setPembayaranList(json.pembayaran);
+    try {
+      const res = await fetch('/api/pembayaran', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat data pembayaran (HTTP ${res.status}).`);
+        return;
+      }
+      setTagihanList(json?.tagihan || []);
+      setPembayaranList(json?.pembayaran || []);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat data pembayaran.');
     }
   };
 

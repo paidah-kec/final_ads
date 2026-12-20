@@ -6,10 +6,13 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "seed:firestore": "node scripts/seed-firestore.mjs"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
+    "dotenv": "^18.0.10",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^0.468.0",
     "next": "^15.1.6",
     "react": "^19.0.0",
@@ -26,4 +29,3 @@
     "typescript": "^5.7.2"
   }
 }
-

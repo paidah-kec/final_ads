@@ -54,7 +54,7 @@ export default function AppShell({
   const router = useRouter();
 
   useEffect(() => {
-    fetch('/api/auth/me')
+    fetch('/api/auth/me', { cache: 'no-store' })
       .then((res) => {
         if (!res.ok) throw new Error('Unauthorized');
         return res.json();

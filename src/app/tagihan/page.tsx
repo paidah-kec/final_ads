@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import AppShell from '@/components/AppShell';
 import FormDialog from '@/components/FormDialog';
 import { formatDateId, formatRupiah } from '@/lib/format';
-import { Copy, Check, Plus, MessageSquare, Save } from 'lucide-react';
+import { Copy, Check, Plus, MessageSquare, Save, RefreshCw } from 'lucide-react';
 
 interface TagihanView {
   id_tagihan: number;
@@ -21,9 +21,21 @@ interface TagihanView {
   teks_pengingat: string;
 }
 
+const POLL_INTERVAL_MS = 30_000;
+
+async function parseJsonSafe(res: Response) {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
 export default function TagihanPage() {
   const [list, setList] = useState<TagihanView[]>([]);
-  const [sewaAktif, setSewaAktif] = useState<Array<{ id_sewa: number; nama_penyewa: string; no_kamar: string; nominal: number }>>([]);
+  const [sewaAktif, setSewaAktif] = useState<
+    Array<{ id_sewa: number; nama_penyewa: string; no_kamar: string; nominal: number }>
+  >([]);
   const [batasHari, setBatasHari] = useState(7);
   const [filter, setFilter] = useState<'Semua' | 'Terbit' | 'JatuhTempo' | 'Lunas' | 'Menunggak'>('Semua');
   const [selectedTeks, setSelectedTeks] = useState('');
@@ -35,24 +47,67 @@ export default function TagihanPage() {
 
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [savingBatas, setSavingBatas] = useState(false);
+  const [submittingTerbit, setSubmittingTerbit] = useState(false);
+  const [syncing, setSyncing] = useState(false);
 
-  const load = async () => {
-    const res = await fetch('/api/tagihan');
-    if (res.ok) {
-      const json = await res.json();
-      setList(json.tagihan);
-      setBatasHari(json.batas_hari_menunggak);
-      setSewaAktif(json.sewaAktif);
-      if (json.tagihan.length > 0 && !selectedTeks) {
-        const target = json.tagihan.find((t: TagihanView) => t.status_tagihan !== 'Lunas') || json.tagihan[0];
-        setSelectedTeks(target.teks_pengingat);
+  const load = useCallback(async (options?: { silent?: boolean }) => {
+    if (!options?.silent) setSyncing(true);
+    try {
+      const res = await fetch('/api/tagihan', { cache: 'no-store' });
+      const json = await parseJsonSafe(res);
+      if (!res.ok) {
+        if (!options?.silent) {
+          setErr(json?.error || `Gagal memuat data tagihan (HTTP ${res.status}).`);
+        }
+        return;
       }
+
+      const tagihanRows: TagihanView[] = json?.tagihan || [];
+      setList(tagihanRows);
+      if (typeof json?.batas_hari_menunggak === 'number') {
+        setBatasHari(json.batas_hari_menunggak);
+      }
+      setSewaAktif(json?.sewaAktif || []);
+
+      if (tagihanRows.length > 0) {
+        const target =
+          tagihanRows.find((t: TagihanView) => t.status_tagihan !== 'Lunas') ||
+          tagihanRows[0];
+        setSelectedTeks((prev) => prev || target.teks_pengingat);
+      }
+    } catch {
+      if (!options?.silent) {
+        setErr('Gagal terhubung ke server saat memuat data tagihan.');
+      }
+    } finally {
+      if (!options?.silent) setSyncing(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     load();
-  }, []);
+
+    // Sinkronisasi ringan agar perubahan antar perangkat/tab terlihat tanpa refresh manual
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        load({ silent: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        load({ silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [load]);
 
   const handleCopy = async () => {
     if (!selectedTeks) return;
@@ -65,43 +120,87 @@ export default function TagihanPage() {
     e.preventDefault();
     setMsg('');
     setErr('');
-    const res = await fetch('/api/tagihan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'terbitkan', id_sewa: idSewa, tgl_jatuh_tempo: tglJatuhTempo }),
-    });
-    const json = await res.json();
-    if (!res.ok) return setErr(json.error);
-    setMsg(`Tagihan ${json.tagihan.no_tagihan} berhasil diterbitkan.`);
-    setShowTerbit(false);
-    load();
+    setSubmittingTerbit(true);
+    try {
+      const res = await fetch('/api/tagihan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          action: 'terbitkan',
+          id_sewa: idSewa,
+          tgl_jatuh_tempo: tglJatuhTempo,
+        }),
+      });
+      const json = await parseJsonSafe(res);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal menerbitkan tagihan (HTTP ${res.status}).`);
+        return;
+      }
+      setMsg(`Tagihan ${json.tagihan.no_tagihan} berhasil diterbitkan.`);
+      setShowTerbit(false);
+      setIdSewa('');
+      await load();
+    } catch {
+      setErr('Gagal terhubung ke server saat menerbitkan tagihan.');
+    } finally {
+      setSubmittingTerbit(false);
+    }
   };
 
   const handleStatusChange = async (id_tagihan: number, status_tagihan: string) => {
     setMsg('');
     setErr('');
-    const res = await fetch('/api/tagihan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'ubah_status', id_tagihan, status_tagihan }),
-    });
-    if (res.ok) {
-      setMsg('Status tagihan diperbarui.');
-      load();
+    setUpdatingId(id_tagihan);
+    try {
+      const res = await fetch('/api/tagihan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ action: 'ubah_status', id_tagihan, status_tagihan }),
+      });
+      const json = await parseJsonSafe(res);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memperbarui status tagihan (HTTP ${res.status}).`);
+        await load({ silent: true });
+        return;
+      }
+      setMsg('Status tagihan berhasil diperbarui.');
+      await load();
+    } catch {
+      setErr('Gagal terhubung ke server saat memperbarui status tagihan.');
+      await load({ silent: true });
+    } finally {
+      setUpdatingId(null);
     }
   };
 
   const handleSimpanBatas = async () => {
     setMsg('');
     setErr('');
-    const res = await fetch('/api/tagihan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'ubah_batas', batas_hari_menunggak: batasHari }),
-    });
-    const json = await res.json();
-    if (!res.ok) return setErr(json.error);
-    setMsg('Batas hari menunggak berhasil disimpan.');
+    setSavingBatas(true);
+    try {
+      const res = await fetch('/api/tagihan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          action: 'ubah_batas',
+          batas_hari_menunggak: batasHari,
+        }),
+      });
+      const json = await parseJsonSafe(res);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal menyimpan batas hari menunggak (HTTP ${res.status}).`);
+        return;
+      }
+      setMsg('Batas hari menunggak berhasil disimpan.');
+      await load();
+    } catch {
+      setErr('Gagal terhubung ke server saat menyimpan pengaturan.');
+    } finally {
+      setSavingBatas(false);
+    }
   };
 
   const filtered = list.filter((t) => filter === 'Semua' || t.status_tagihan === filter);
@@ -135,13 +234,28 @@ export default function TagihanPage() {
             </button>
           ))}
         </div>
-        <button
-          onClick={() => setShowTerbit(!showTerbit)}
-          className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Terbitkan Tagihan</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => load()}
+            disabled={syncing}
+            title="Sinkronkan data terbaru"
+            className="px-3 py-2 rounded-lg text-xs font-semibold border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center gap-1.5 disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+            <span className="hidden sm:inline">Muat Ulang</span>
+          </button>
+          <button
+            onClick={() => {
+              setErr('');
+              setShowTerbit(!showTerbit);
+            }}
+            className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Terbitkan Tagihan</span>
+          </button>
+        </div>
       </div>
 
       {showTerbit && (
@@ -161,7 +275,9 @@ export default function TagihanPage() {
             <input type="date" value={tglJatuhTempo} onChange={(e) => setTglJatuhTempo(e.target.value)} className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg" required />
           </div>
           <div className="flex gap-2">
-            <button type="submit" className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white">Terbitkan</button>
+            <button type="submit" disabled={submittingTerbit} className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white disabled:opacity-50">
+              {submittingTerbit ? 'Menyimpan...' : 'Terbitkan'}
+            </button>
             <button type="button" onClick={() => setShowTerbit(false)} className="px-4 py-2 text-xs font-semibold rounded-lg border border-slate-300">Batal</button>
           </div>
         </form></FormDialog>
@@ -193,8 +309,9 @@ export default function TagihanPage() {
                   <td className="py-3 px-4">
                     <select
                       value={t.status_tagihan}
+                      disabled={updatingId === t.id_tagihan}
                       onChange={(e) => handleStatusChange(t.id_tagihan, e.target.value)}
-                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-200 ${badgeClass(t.status_tagihan)}`}
+                      className={`px-2 py-1 rounded-md text-[11px] font-semibold border border-slate-200 disabled:opacity-60 ${badgeClass(t.status_tagihan)}`}
                     >
                       <option value="Terbit">Terbit</option>
                       <option value="JatuhTempo">Jatuh Tempo</option>
@@ -265,10 +382,11 @@ export default function TagihanPage() {
           </div>
           <button
             onClick={handleSimpanBatas}
-            className="mt-4 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5"
+            disabled={savingBatas}
+            className="mt-4 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Simpan Pengaturan</span>
+            <span>{savingBatas ? 'Menyimpan...' : 'Simpan Pengaturan'}</span>
           </button>
         </div>
       </div>

@@ -27,13 +27,23 @@ interface MyPembayaran {
 export default function TagihanSayaPage() {
   const [tagihan, setTagihan] = useState<MyTagihan[]>([]);
   const [pembayaran, setPembayaran] = useState<MyPembayaran[]>([]);
+  const [err, setErr] = useState('');
 
   useEffect(() => {
-    fetch('/api/pembayaran')
-      .then((res) => res.json())
+    fetch('/api/pembayaran', { cache: 'no-store' })
+      .then(async (res) => {
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(json?.error || `Gagal memuat tagihan (HTTP ${res.status}).`);
+        }
+        return json;
+      })
       .then((json) => {
-        setTagihan(json.tagihan || []);
-        setPembayaran(json.pembayaran || []);
+        setTagihan(json?.tagihan || []);
+        setPembayaran(json?.pembayaran || []);
+      })
+      .catch((error: unknown) => {
+        setErr(error instanceof Error ? error.message : 'Gagal memuat data tagihan.');
       });
   }, []);
 
@@ -42,6 +52,7 @@ export default function TagihanSayaPage() {
       title="Tagihan dan Riwayat Pembayaran"
       subtitle="Menampilkan tagihan dan riwayat pembayaran milik akun Anda sendiri"
     >
+      {err && <div role="alert" className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">{err}</div>}
       <div className="space-y-6">
         <section>
           <h2 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">

@@ -24,11 +24,17 @@ export default function KamarPage() {
   const [err, setErr] = useState('');
 
   const load = async () => {
-    const res = await fetch('/api/kamar');
-    if (res.ok) {
-      const json = await res.json();
-      setKamarList(json.kamar);
-      setTarifList(json.tarif);
+    try {
+      const res = await fetch('/api/kamar', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat data kamar (HTTP ${res.status}).`);
+        return;
+      }
+      setKamarList(json?.kamar || []);
+      setTarifList(json?.tarif || []);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat data kamar.');
     }
   };
 

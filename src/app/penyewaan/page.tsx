@@ -54,14 +54,20 @@ export default function PenyewaanPage() {
   const [err, setErr] = useState('');
 
   const load = async () => {
-    const res = await fetch('/api/sewa');
-    if (res.ok) {
-      const json = await res.json();
-      setSewaList(json.sewa);
-      setKamarKosong(json.kamarKosong);
-      setPenyewaList(json.penyewa);
-      setTarifList(json.tarif);
-      if (json.tarif.length > 0 && !idTarif) setIdTarif(String(json.tarif[0].id_tarif));
+    try {
+      const res = await fetch('/api/sewa', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat data penyewaan (HTTP ${res.status}).`);
+        return;
+      }
+      setSewaList(json?.sewa || []);
+      setKamarKosong(json?.kamarKosong || []);
+      setPenyewaList(json?.penyewa || []);
+      setTarifList(json?.tarif || []);
+      if (json?.tarif?.length > 0 && !idTarif) setIdTarif(String(json.tarif[0].id_tarif));
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat data penyewaan.');
     }
   };
 

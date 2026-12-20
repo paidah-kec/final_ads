@@ -21,10 +21,16 @@ export default function PenyewaPage() {
   const [err, setErr] = useState('');
 
   const load = async () => {
-    const res = await fetch('/api/penyewa');
-    if (res.ok) {
-      const json = await res.json();
-      setList(json.penyewa);
+    try {
+      const res = await fetch('/api/penyewa', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat data penyewa (HTTP ${res.status}).`);
+        return;
+      }
+      setList(json?.penyewa || []);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat data penyewa.');
     }
   };
 

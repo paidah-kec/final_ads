@@ -38,20 +38,26 @@ export default function DashboardPage() {
   const router = useRouter();
 
   const loadData = async () => {
-    const meRes = await fetch('/api/auth/me');
-    if (meRes.ok) {
-      const meData = await meRes.json();
-      if (meData.user.peran === 'Penyewa') {
-        router.replace('/tagihan-saya');
+    try {
+      const meRes = await fetch('/api/auth/me', { cache: 'no-store' });
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        if (meData.user.peran === 'Penyewa') {
+          router.replace('/tagihan-saya');
+          return;
+        }
+        setPeran(meData.user.peran);
+      }
+
+      const res = await fetch('/api/hak-akses', { cache: 'no-store' });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setErr(json?.error || `Gagal memuat data dashboard (HTTP ${res.status}).`);
         return;
       }
-      setPeran(meData.user.peran);
-    }
-
-    const res = await fetch('/api/hak-akses');
-    if (res.ok) {
-      const json = await res.json();
       setData(json);
+    } catch {
+      setErr('Gagal terhubung ke server saat memuat dashboard.');
     }
   };
 
@@ -63,32 +69,45 @@ export default function DashboardPage() {
     if (!data) return;
     setMsg('');
     setErr('');
-    const res = await fetch('/api/hak-akses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'update_hak_akses',
-        ...data.pengaturan,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok) setErr(json.error);
-    else setMsg('Pengaturan hak akses berhasil disimpan.');
+    try {
+      const res = await fetch('/api/hak-akses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({
+          action: 'update_hak_akses',
+          ...data.pengaturan,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) setErr(json?.error || `Gagal menyimpan hak akses (HTTP ${res.status}).`);
+      else {
+        setMsg('Pengaturan hak akses berhasil disimpan.');
+        await loadData();
+      }
+    } catch {
+      setErr('Gagal terhubung ke server saat menyimpan hak akses.');
+    }
   };
 
   const handleBackup = async () => {
     setMsg('');
     setErr('');
-    const res = await fetch('/api/hak-akses', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'backup_now' }),
-    });
-    const json = await res.json();
-    if (!res.ok) setErr(json.error);
-    else {
-      setMsg(`Cadangan data berhasil dibuat: ${json.filename}`);
-      loadData();
+    try {
+      const res = await fetch('/api/hak-akses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
+        body: JSON.stringify({ action: 'backup_now' }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) setErr(json?.error || `Gagal membuat cadangan data (HTTP ${res.status}).`);
+      else {
+        setMsg(`Cadangan data berhasil dibuat di Firestore: ${json.filename}`);
+        await loadData();
+      }
+    } catch {
+      setErr('Gagal terhubung ke server saat mencadangkan data.');
     }
   };
 
